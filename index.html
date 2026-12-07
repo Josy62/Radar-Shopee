@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radar Shopee</title>
+<style>
+:root{--bg:#fff7f3;--card:#fff;--tx:#2a1f1a;--mut:#7a6a62;--pri:#ee4d2d;--bd:#f0ddd5;--ok:#1a9a5b}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1412;--card:#251c19;--tx:#f5ebe6;--mut:#b5a39a;--bd:#3a2d28;--ok:#4cd08b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,sans-serif}
+.w{max-width:960px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:4px 0 12px}h1 span{color:var(--pri)}
+.row{display:flex;gap:8px;margin-bottom:10px}
+input{flex:1;padding:11px 12px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx);font-size:15px}
+button{cursor:pointer;font-size:14px}
+.go{background:var(--pri);color:#fff;border:0;border-radius:10px;padding:0 18px;font-weight:600}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px}
+.tab{white-space:nowrap;padding:8px 14px;border-radius:99px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+.tab.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:6px}
+.c{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.c img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--bg)}
+.n{font-size:13px;font-weight:600;line-height:1.3;height:34px;overflow:hidden}
+.p{font-size:18px;font-weight:700;color:var(--pri)}
+.m{display:flex;justify-content:space-between;font-size:12px;color:var(--mut)}.m b{color:var(--tx)}
+.ok{color:var(--ok)!important}
+.b{display:flex;gap:6px;margin-top:4px}
+.b a,.b button{flex:1;text-align:center;border-radius:10px;padding:9px;font-weight:600;text-decoration:none}
+.b a{background:var(--pri);color:#fff}
+.b button{background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+.e{text-align:center;color:var(--mut);padding:30px}
+.more{display:block;margin:14px auto;padding:10px 24px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--tx)}
+</style>
+</head>
+<body>
+<div class="w">
+<h1>📡 Radar <span>Shopee</span></h1>
+<div class="row"><input id="q" placeholder="Buscar produto (ex: organizador, fone)"><button class="go" id="go">Buscar</button></div>
+<div class="tabs" id="tabs"></div>
+<div class="grid" id="g"></div>
+<div id="s" class="e"></div>
+<button class="more" id="more" style="display:none">Carregar mais</button>
+</div>
+<script>
+var TABS=[["n","🆕 Novos no radar",1],["v","🔥 Mais vendidos",2],["c","💰 Maior comissão",5],["o","⭐ Oportunidade",2],["l","⬇️ Menor preço",4],["h","⬆️ Maior preço",3]];
+var tab=TABS[0],page=1,items=[],$=function(i){return document.getElementById(i)};
+function brl(v){return "R$ "+Number(v).toFixed(2).replace(".",",")}
+function pct(v){v=Number(v);return (v<=1?v*100:v)}
+function tabsR(){$("tabs").innerHTML="";TABS.forEach(function(t){var b=document.createElement("button");b.className="tab"+(t===tab?" on":"");b.textContent=t[1];b.onclick=function(){tab=t;tabsR();load(true)};$("tabs").appendChild(b)})}
+async function load(reset){
+if(reset){page=1;items=[];$("g").innerHTML=""}
+$("s").textContent="Buscando...";$("more").style.display="none";
+try{
+var r=await fetch("/api/products?keyword="+encodeURIComponent($("q").value)+"&sort="+tab[2]+"&page="+page+"&k="+encodeURIComponent(localStorage.getItem("k")||""));
+var j=await r.json();
+if(j.auth){var k=prompt("Digite sua senha de acesso");if(k){localStorage.setItem("k",k);return load(reset)}throw new Error("Senha necessária")}
+if(j.error)throw new Error(j.error);
+items=items.concat(j.nodes||[]);
+var seen={},now=Date.now();
+try{seen=JSON.parse(localStorage.getItem("seen")||"{}")}catch(e){}
+(j.nodes||[]).forEach(function(x){if(!seen[x.itemId])seen[x.itemId]=now});
+try{localStorage.setItem("seen",JSON.stringify(seen))}catch(e){}
+var l=items.slice();
+if(tab[0]==="n")l=l.filter(function(x){return now-seen[x.itemId]<3*864e5}).sort(function(a,b){return seen[b.itemId]-seen[a.itemId]});
+// Oportunidade: muitas vendas x comissão em reais
+if(tab[0]==="o")l.sort(function(a,b){return b.sales*b.commission-a.sales*a.commission});
+render(l);
+$("s").textContent=l.length?"":"Nenhum produto encontrado.";
+$("more").style.display=j.pageInfo&&j.pageInfo.hasNextPage?"block":"none";
+}catch(e){$("s").textContent="Erro: "+e.message}
+}
+function render(l){
+$("g").innerHTML=l.map(function(x,i){
+return '<div class="c"><img loading="lazy" src="'+x.imageUrl+'" alt=""><div class="n">'+x.productName+'</div><div class="p">'+brl(x.price)+'</div>'+
+'<div class="m"><span>Vendas</span><b>'+Number(x.sales).toLocaleString("pt-BR")+'</b></div>'+
+'<div class="m"><span>Comissão</span><b class="ok">'+pct(x.commissionRate).toFixed(1).replace(".",",")+'% · '+brl(x.commission)+'</b></div>'+
+'<div class="m"><span>Avaliação</span><b>'+(x.ratingStar||"-")+'</b></div>'+
+'<div class="b"><a target="_blank" rel="noopener" href="'+x.productLink+'">Ver</a><button data-i="'+i+'">Copiar link</button></div></div>'}).join("");
+document.querySelectorAll(".b button").forEach(function(b){b.onclick=function(){
+var x=l[b.dataset.i];navigator.clipboard.writeText(x.offerLink||x.productLink);b.textContent="Copiado!";setTimeout(function(){b.textContent="Copiar link"},1500)}});
+}
+$("go").onclick=function(){load(true)};
+$("q").onkeydown=function(e){if(e.key==="Enter")load(true)};
+$("more").onclick=function(){page++;load(false)};
+tabsR();load(true);
+</script>
+</body>
+</html>
